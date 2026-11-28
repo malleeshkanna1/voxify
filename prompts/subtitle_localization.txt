@@ -1,0 +1,12 @@
+Localize the following subtitle dialogue into $target_language.
+$speaking_style_instruction
+
+Additional requirements:
+- Adapt idioms and cultural expressions naturally without changing their meaning.
+- Keep each subtitle concise and easy to speak aloud.
+- Maintain consistency in names, terminology, and forms of address across this batch.
+- Do not merge separate subtitle entries.
+- Preserve the supplied numeric IDs exactly.
+
+Input subtitles:
+$payload

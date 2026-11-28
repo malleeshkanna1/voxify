@@ -15,6 +15,7 @@ from google.genai import types
 from pydantic import BaseModel, Field, model_validator
 
 from app.core.config import Settings
+from app.shared.prompt_loader import load_prompt, render_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -25,8 +26,8 @@ FILE_PROCESSING_TIMEOUT_SECONDS = 600
 
 
 class TranscriptWord(BaseModel):
-    start_seconds: float = Field(description="Word start time in seconds from the clip start.")
-    end_seconds: float = Field(description="Word end time in seconds from the clip start.")
+    start_seconds: float = Field(description=load_prompt("transcript_word_start_field.txt"))
+    end_seconds: float = Field(description=load_prompt("transcript_word_end_field.txt"))
     text: str = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -37,8 +38,8 @@ class TranscriptWord(BaseModel):
 
 
 class TranscriptSegment(BaseModel):
-    start_seconds: float = Field(description="Start time in seconds from the clip start.")
-    end_seconds: float = Field(description="End time in seconds from the clip start.")
+    start_seconds: float = Field(description=load_prompt("transcript_segment_start_field.txt"))
+    end_seconds: float = Field(description=load_prompt("transcript_segment_end_field.txt"))
     text: str = Field(min_length=1)
     punctuated_text: str | None = None
     speaker: str = "spk:0"
@@ -184,11 +185,9 @@ class GeminiTranscriptionService:
             return "unknown"
         response = self.client.models.generate_content(
             model=self.settings.gemini_model,
-            contents=(
-                "Identify the primary language used in this subtitle text. Return its common "
-                "language name and ISO 639-1 code (for example, Hindi (hi)). Do not translate "
-                "or summarize the text.\n\n"
-                f"Subtitle text:\n{sample}"
+            contents=render_prompt(
+                "source_language_detection.txt",
+                subtitle_text=sample,
             ),
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -302,30 +301,11 @@ class GeminiTranscriptionService:
                 model=self.settings.gemini_model,
                 contents=[
                     uploaded_file,
-                    (
-                        f"Transcribe all spoken dialogue in this audio in {source_language}. "
+                    render_prompt(
+                        "transcription_with_source_language.txt"
                         if source_language
-                        else "Transcribe all spoken dialogue in this audio in its original language. "
-                    )
-                    + (
-                        "Return phrase-sized segments with accurate start and end times in "
-                        "seconds measured from the beginning of this audio clip. Split into a "
-                        "new segment whenever there is an audible pause of 0.4 seconds or more, "
-                        "even when the same speaker continues the same sentence or thought. "
-                        "Treat each pause as a hard boundary: end the previous segment before "
-                        "the pause and start the next segment after it. Never combine dialogue "
-                        "across a pause, and do not return one long segment for continuous speech. "
-                        "Keep every spoken word exactly once and in order. "
-                        "For every segment, also return a `words` array with each individual "
-                        "word's text and estimated start/end times in seconds, based on where "
-                        "the word is heard in the audio. Keep word times inside the segment, "
-                        "preserve audible silent gaps between words, and do not stretch word "
-                        "times to fill pauses. "
-                        "Do not translate or summarize. Include the detected language name or code. "
-                        "Punctuate each spoken segment naturally. Assign a stable speaker ID "
-                        "such as spk:0 to each distinguishable speaker. For each segment, infer "
-                        "a concise emotion and delivery label, an optional confidence from 0 to 1, "
-                        "and audio tags or vocal events only when clearly audible."
+                        else "transcription.txt",
+                        **({"source_language": source_language} if source_language else {}),
                     ),
                 ],
                 config=types.GenerateContentConfig(

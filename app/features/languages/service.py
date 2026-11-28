@@ -3,6 +3,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from app.core.config import Settings
+from app.integrations.elevenlabs.urls import MODELS_URL
 
 
 class ElevenLabsServiceError(RuntimeError):
@@ -10,8 +11,6 @@ class ElevenLabsServiceError(RuntimeError):
 
 
 class ElevenLabsService:
-    MODELS_URL = "https://api.elevenlabs.io/v1/models"
-
     def __init__(self, settings: Settings):
         self.settings = settings
 
@@ -23,7 +22,7 @@ class ElevenLabsService:
             )
 
         request = Request(
-            self.MODELS_URL,
+            MODELS_URL,
             headers={"xi-api-key": api_key, "Accept": "application/json"},
         )
         try:

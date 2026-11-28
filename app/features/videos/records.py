@@ -42,6 +42,7 @@ class DialogueRecord(BaseModel):
 
 class VideoTranscriptionRecord(BaseModel):
     video_id: str
+    project_id: str
     project_name: str
     video_file: str
     source_file: str

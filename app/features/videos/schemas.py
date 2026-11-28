@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 class VideoUploadResponse(BaseModel):
     video_id: str
+    project_id: str
     project_name: str
     status: Literal["queued", "processing", "completed", "failed"] = "queued"
     stage: str = "queued"

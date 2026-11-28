@@ -9,13 +9,17 @@ from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 
 from app.core.config import Settings
+from app.shared.prompt_loader import load_prompt, render_prompt
 
 logger = logging.getLogger(__name__)
 
 
 class SubtitleTranslation(BaseModel):
-    id: int = Field(description="The exact input subtitle ID.")
-    text: str = Field(min_length=1, description="Localized subtitle dialogue.")
+    id: int = Field(description=load_prompt("subtitle_translation_id_field.txt"))
+    text: str = Field(
+        min_length=1,
+        description=load_prompt("subtitle_translation_text_field.txt"),
+    )
 
 
 class SubtitleTranslationBatch(BaseModel):
@@ -50,15 +54,7 @@ class SubtitleLocalizationService:
             self._agent = Agent(
                 model,
                 output_type=SubtitleTranslationBatch,
-                instructions=(
-                    "You are a professional audiovisual subtitle localizer. "
-                    "Translate dialogue naturally into the requested target language and speaking style. "
-                    "Preserve meaning, intent, emotion, humor, politeness, relationships, and character voice. "
-                    "Do not translate word-for-word, invent information, or add explanations. "
-                    "Keep dialogue concise and suitable for dubbing. "
-                    "For Tamil, use natural spoken Tamil rather than literary Tamil when Local style is requested. "
-                    "Return exactly one non-empty translation for each supplied ID, preserving every ID."
-                ),
+                instructions=load_prompt("localization_instructions.txt"),
             )
         return self._agent
 
@@ -119,26 +115,17 @@ class SubtitleLocalizationService:
         target_language: str,
         speaking_style: str,
     ) -> dict[int, str]:
-        style_instruction = (
-            "Use natural, locally spoken phrasing in the target language, suitable for dubbing."
+        style_instruction = load_prompt(
+            "speaking_style_local.txt"
             if speaking_style == "Local"
-            else "Preserve the source wording without localization."
+            else "speaking_style_pure.txt"
         )
-
-        prompt = f"""
-Localize the following subtitle dialogue into {target_language}.
-{style_instruction}
-
-Additional requirements:
-- Adapt idioms and cultural expressions naturally without changing their meaning.
-- Keep each subtitle concise and easy to speak aloud.
-- Maintain consistency in names, terminology, and forms of address across this batch.
-- Do not merge separate subtitle entries.
-- Preserve the supplied numeric IDs exactly.
-
-Input subtitles:
-{payload}
-"""
+        prompt = render_prompt(
+            "subtitle_localization.txt",
+            target_language=target_language,
+            speaking_style_instruction=style_instruction,
+            payload=repr(payload),
+        )
 
         try:
             result = self.agent.run_sync(prompt)

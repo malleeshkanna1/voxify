@@ -23,6 +23,7 @@ from app.features.videos.transcription import (
     TranscriptSegment,
 )
 from app.infrastructure.database.mongo import MongoVideoRepository
+from app.infrastructure.database.mongo_projects import MongoProjectRepository
 from app.infrastructure.storage.file_storage import FileStorage
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,7 @@ ALLOWED_VIDEO_EXTENSIONS = {
 @dataclass(frozen=True)
 class PreparedVideoUpload:
     video_id: str
+    project_id: str
     project_name: str
     video_path: Path
     subtitle_path: Path | None
@@ -62,6 +64,7 @@ class VideoPipeline:
         localizer: SubtitleLocalizationService,
         audio_separator: AudioSeparationService,
         repository: MongoVideoRepository,
+        project_repository: MongoProjectRepository,
     ):
         self.settings = settings
         self.storage = storage
@@ -71,6 +74,7 @@ class VideoPipeline:
         self.localizer = localizer
         self.audio_separator = audio_separator
         self.repository = repository
+        self.project_repository = project_repository
 
     def prepare_upload(
         self,
@@ -81,6 +85,7 @@ class VideoPipeline:
         subtitle_upload: UploadFile | None,
         speaking_style: str,
         requested_video_id: str | None = None,
+        requested_project_id: str | None = None,
     ) -> PreparedVideoUpload:
         original_name = Path(upload.filename or "").name
         extension = Path(original_name).suffix.lower()
@@ -110,6 +115,10 @@ class VideoPipeline:
             self._save_upload(upload, video_path)
             if subtitle_path is not None and subtitle_upload is not None:
                 self._save_upload(subtitle_upload, subtitle_path)
+            project_id, project_name = self.project_repository.get_or_create_project(
+                project_name,
+                requested_project_id,
+            )
         except Exception:
             video_path.unlink(missing_ok=True)
             if subtitle_path is not None:
@@ -130,7 +139,8 @@ class VideoPipeline:
                 video_id,
                 first_event,
                 metadata={
-                    "project_name": project_name.strip(),
+                    "project_id": project_id,
+                    "project_name": project_name,
                     "source_language": source_language,
                     "target_language": target_language.strip(),
                     "speaking_style": speaking_style,
@@ -153,8 +163,9 @@ class VideoPipeline:
         )
         return PreparedVideoUpload(
             video_id=video_id,
+            project_id=project_id,
             video_path=video_path,
-            project_name=project_name.strip(),
+            project_name=project_name,
             subtitle_path=subtitle_path,
             original_name=original_name,
             source_language=source_language,
@@ -166,6 +177,7 @@ class VideoPipeline:
         video_id = prepared.video_id
         return VideoUploadResponse(
             video_id=video_id,
+            project_id=prepared.project_id,
             project_name=prepared.project_name,
             status="queued",
             stage="queued",
@@ -184,6 +196,7 @@ class VideoPipeline:
 
     def process_saved_upload(self, prepared: PreparedVideoUpload) -> None:
         video_id = prepared.video_id
+        project_id = prepared.project_id
         video_path = prepared.video_path
         original_name = prepared.original_name
         project_name = prepared.project_name
@@ -340,6 +353,7 @@ class VideoPipeline:
 
             record = build_video_record(
                 video_id=video_id,
+                project_id=project_id,
                 project_name=project_name,
                 video_file=original_name,
                 vocals_file=vocals_path,

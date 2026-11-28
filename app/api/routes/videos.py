@@ -81,6 +81,10 @@ async def upload_video(
         str | None,
         Form(description="Optional UUID; provide it to subscribe to /videos/ws/{video_id} before upload."),
     ] = None,
+    project_id: Annotated[
+        UUID | None,
+        Form(description="Pass the project UUID returned by the first upload to reuse that project."),
+    ] = None,
     pipeline: VideoPipeline = Depends(get_video_pipeline),
 ) -> VideoUploadResponse:
     try:
@@ -93,6 +97,7 @@ async def upload_video(
             subtitle_upload=subtitle_file,
             speaking_style=speaking_style,
             requested_video_id=video_id,
+            requested_project_id=str(project_id) if project_id else None,
         )
         background_tasks.add_task(pipeline.process_saved_upload, prepared)
         return pipeline.queued_response(prepared)

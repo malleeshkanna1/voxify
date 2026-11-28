@@ -1,0 +1,1 @@
+End time in seconds from the clip start.

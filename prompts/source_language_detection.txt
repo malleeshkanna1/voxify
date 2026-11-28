@@ -1,0 +1,4 @@
+Identify the primary language used in this subtitle text. Return its common language name and ISO 639-1 code (for example, Hindi (hi)). Do not translate or summarize the text.
+
+Subtitle text:
+$subtitle_text

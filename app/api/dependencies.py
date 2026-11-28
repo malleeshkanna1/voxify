@@ -11,6 +11,7 @@ from app.features.videos.pipeline import VideoPipeline
 from app.features.videos.subtitle_extraction import SubtitleExtractor
 from app.features.videos.transcription import GeminiTranscriptionService
 from app.infrastructure.database.mongo import MongoVideoRepository
+from app.infrastructure.database.mongo_projects import MongoProjectRepository
 from app.infrastructure.storage.file_storage import FileStorage
 
 
@@ -23,6 +24,7 @@ def create_video_pipeline(
     settings: Settings,
     storage: FileStorage,
     repository: MongoVideoRepository,
+    project_repository: MongoProjectRepository,
 ) -> VideoPipeline:
     return VideoPipeline(
         settings=settings,
@@ -33,6 +35,7 @@ def create_video_pipeline(
         localizer=SubtitleLocalizationService(settings),
         audio_separator=AudioSeparationService(settings),
         repository=repository,
+        project_repository=project_repository,
     )
 
 

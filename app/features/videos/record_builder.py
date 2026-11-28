@@ -14,6 +14,7 @@ from app.features.videos.transcription import TranscriptSegment
 def build_video_record(
     *,
     video_id: str,
+    project_id: str,
     project_name: str,
     video_file: str,
     vocals_file: Path,
@@ -133,6 +134,7 @@ def build_video_record(
 
     return VideoTranscriptionRecord(
         video_id=video_id,
+        project_id=project_id,
         project_name=project_name,
         video_file=video_file,
         source_file=vocals_file.name,

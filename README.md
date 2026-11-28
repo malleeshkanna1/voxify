@@ -129,6 +129,7 @@ Multipart form fields:
 | `subtitle_file` | No | `captions.srt`; when supplied, Gemini skips audio transcription and analyzes the SRT |
 | `speaking_style` | No | `Local` (default, AI localizes) or `Pure` (keeps source subtitles unchanged) |
 | `video_id` | No | Client-generated UUID used to subscribe to progress before upload |
+| `project_id` | No | Reuse the project UUID returned by an earlier upload; omitted on the first upload |
 
 Example with curl:
 
@@ -152,6 +153,7 @@ Example response:
   "progress": 10,
   "message": "Upload saved; processing has been queued. Follow progress on the WebSocket.",
   "project_name": "Series Episode 1",
+  "project_id": "generated-project-uuid",
   "subtitle_source": null,
   "detected_language": null,
   "source_language": "Auto detect",
@@ -176,6 +178,14 @@ includes expected URLs and filenames for `vocals.wav` and `no_vocals.wav`.
 Progress events are stored in MongoDB and streamed over WebSocket at
 `/api/v1/videos/ws/{video_id}`. Generate a UUID in the client, connect to the
 WebSocket, then send that same UUID as the `video_id` form field with the upload.
+
+## ElevenLabs voices
+
+- `GET /api/v1/voices` lists the configured ElevenLabs account's voices, including `voice_id`, `name`, `preview_url`, category, and labels.
+- `POST /api/v1/projects/{project_id}/voices` accepts `{"voice_id": "..."}`, fetches the voice details from ElevenLabs, and saves it as a recently used voice for that project.
+- `GET /api/v1/projects/{project_id}/voices/recent?limit=10` returns the latest selected voices for the project. At most 10 voice choices are retained.
+
+The first video upload creates a project and returns its stable `project_id`. Pass that ID with later uploads and voice API calls; uploading with the same name but without the ID creates a separate project. Recent voice choices are stored in the MongoDB `projects` collection under `recent_used_voices`; existing name-keyed project records are assigned IDs on repository startup.
 Events include the stage, percentage, status, and a short message. Events remain
 available in the MongoDB document if the socket connects after processing starts.
 
