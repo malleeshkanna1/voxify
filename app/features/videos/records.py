@@ -38,13 +38,18 @@ class DialogueRecord(BaseModel):
     vocal_events: list[str] = Field(default_factory=list)
     tts_text: str
     tts_vocal_events: list[str] = Field(default_factory=list)
+    voice_id: str | None = None
+    voice_name: str | None = None
+    generated_voice_file: str | None = None
+    generated_voice_duration: float | None = None
+    generated_voice_speed: float | None = None
 
 
 class VideoTranscriptionRecord(BaseModel):
-    video_id: str
     project_id: str
     project_name: str
     video_file: str
+    thumbnail_file: str
     source_file: str
     no_vocals_file: str
     source_srt_file: str

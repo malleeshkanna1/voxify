@@ -5,9 +5,9 @@ import re
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
-from typing import Callable
 
 import srt
 from google import genai
@@ -26,7 +26,9 @@ FILE_PROCESSING_TIMEOUT_SECONDS = 600
 
 
 class TranscriptWord(BaseModel):
-    start_seconds: float = Field(description=load_prompt("transcript_word_start_field.txt"))
+    start_seconds: float = Field(
+        description=load_prompt("transcript_word_start_field.txt")
+    )
     end_seconds: float = Field(description=load_prompt("transcript_word_end_field.txt"))
     text: str = Field(min_length=1)
 
@@ -38,8 +40,12 @@ class TranscriptWord(BaseModel):
 
 
 class TranscriptSegment(BaseModel):
-    start_seconds: float = Field(description=load_prompt("transcript_segment_start_field.txt"))
-    end_seconds: float = Field(description=load_prompt("transcript_segment_end_field.txt"))
+    start_seconds: float = Field(
+        description=load_prompt("transcript_segment_start_field.txt")
+    )
+    end_seconds: float = Field(
+        description=load_prompt("transcript_segment_end_field.txt")
+    )
     text: str = Field(min_length=1)
     punctuated_text: str | None = None
     speaker: str = "spk:0"
@@ -53,7 +59,9 @@ class TranscriptSegment(BaseModel):
     @model_validator(mode="after")
     def validate_timestamps(self) -> "TranscriptSegment":
         if self.start_seconds < 0 or self.end_seconds <= self.start_seconds:
-            raise ValueError("Transcript segment end must be after its non-negative start.")
+            raise ValueError(
+                "Transcript segment end must be after its non-negative start."
+            )
         return self
 
 
@@ -87,7 +95,9 @@ class GeminiTranscriptionService:
         if self._client is None:
             api_key = self.settings.gemini_api_key.get_secret_value()
             if not api_key:
-                raise RuntimeError("GEMINI_API_KEY is missing. Add it to your .env file.")
+                raise RuntimeError(
+                    "GEMINI_API_KEY is missing. Add it to your .env file."
+                )
             self._client = genai.Client(api_key=api_key)
         return self._client
 
@@ -100,7 +110,9 @@ class GeminiTranscriptionService:
         source_language: str | None = None,
     ) -> TranscriptionOutput:
         if duration_seconds <= 0:
-            raise RuntimeError("Unable to determine the video duration for transcription.")
+            raise RuntimeError(
+                "Unable to determine the video duration for transcription."
+            )
 
         all_segments: list[TranscriptSegment] = []
         detected_language: str | None = None
@@ -122,11 +134,16 @@ class GeminiTranscriptionService:
                         start_seconds=audio_start,
                         duration_seconds=audio_duration,
                     )
-                    chunk = self._transcribe_audio_chunk(chunk_audio_path, source_language)
+                    chunk = self._transcribe_audio_chunk(
+                        chunk_audio_path, source_language
+                    )
                     detected_language = detected_language or chunk.detected_language
 
                     for segment in self._split_segments_at_pauses(chunk.segments):
-                        if chunk_number and segment.start_seconds < CHUNK_OVERLAP_SECONDS:
+                        if (
+                            chunk_number
+                            and segment.start_seconds < CHUNK_OVERLAP_SECONDS
+                        ):
                             continue
                         start = max(0, audio_start + segment.start_seconds)
                         end = max(start, audio_start + segment.end_seconds)
@@ -213,13 +230,19 @@ class GeminiTranscriptionService:
         command = [
             self.settings.ffmpeg_binary,
             "-y",
-            "-ss", str(start_seconds),
-            "-i", str(source_audio),
-            "-t", str(duration_seconds),
+            "-ss",
+            str(start_seconds),
+            "-i",
+            str(source_audio),
+            "-t",
+            str(duration_seconds),
             "-vn",
-            "-ac", "1",
-            "-ar", "16000",
-            "-b:a", "64k",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-b:a",
+            "64k",
             str(audio_path),
         ]
         try:
@@ -254,7 +277,9 @@ class GeminiTranscriptionService:
                     groups[-1].append(word)
 
             for group in groups:
-                text = " ".join(word.text.strip() for word in group if word.text.strip())
+                text = " ".join(
+                    word.text.strip() for word in group if word.text.strip()
+                )
                 text = re.sub(r"\s+([,.;:!?।])", r"\1", text).strip()
                 if not text:
                     continue
@@ -305,7 +330,11 @@ class GeminiTranscriptionService:
                         "transcription_with_source_language.txt"
                         if source_language
                         else "transcription.txt",
-                        **({"source_language": source_language} if source_language else {}),
+                        **(
+                            {"source_language": source_language}
+                            if source_language
+                            else {}
+                        ),
                     ),
                 ],
                 config=types.GenerateContentConfig(

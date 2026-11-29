@@ -22,7 +22,11 @@ class ElevenLabsVoiceService:
         seen_tokens: set[str] = set()
 
         while True:
-            params = {"page_size": 100, "include_total_count": "false"}
+            params = {
+                "page_size": 100,
+                "include_total_count": "false",
+                "category": "premade",
+            }
             if next_page_token:
                 params["next_page_token"] = next_page_token
             response = self._request_json(
@@ -37,6 +41,8 @@ class ElevenLabsVoiceService:
                 if not isinstance(voice, dict) or not isinstance(voice.get("voice_id"), str):
                     continue
                 normalized = self._normalize_voice(voice)
+                if (normalized.category or "").casefold() != "premade":
+                    continue
                 all_voices[normalized.voice_id] = normalized
 
             has_more = response.get("has_more") is True

@@ -9,6 +9,7 @@ from app.features.videos.inspection import VideoInspector
 from app.features.videos.localization import SubtitleLocalizationService
 from app.features.videos.pipeline import VideoPipeline
 from app.features.videos.subtitle_extraction import SubtitleExtractor
+from app.features.videos.thumbnail import VideoThumbnailService
 from app.features.videos.transcription import GeminiTranscriptionService
 from app.infrastructure.database.mongo import MongoVideoRepository
 from app.infrastructure.database.mongo_projects import MongoProjectRepository
@@ -36,6 +37,7 @@ def create_video_pipeline(
         audio_separator=AudioSeparationService(settings),
         repository=repository,
         project_repository=project_repository,
+        thumbnailer=VideoThumbnailService(settings),
     )
 
 

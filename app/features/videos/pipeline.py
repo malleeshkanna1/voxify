@@ -18,6 +18,7 @@ from app.features.videos.localization import SubtitleLocalizationService
 from app.features.videos.record_builder import build_video_record
 from app.features.videos.schemas import VideoUploadResponse
 from app.features.videos.subtitle_extraction import SubtitleExtractor
+from app.features.videos.thumbnail import VideoThumbnailService
 from app.features.videos.transcription import (
     GeminiTranscriptionService,
     TranscriptSegment,
@@ -42,7 +43,6 @@ ALLOWED_VIDEO_EXTENSIONS = {
 
 @dataclass(frozen=True)
 class PreparedVideoUpload:
-    video_id: str
     project_id: str
     project_name: str
     video_path: Path
@@ -65,6 +65,7 @@ class VideoPipeline:
         audio_separator: AudioSeparationService,
         repository: MongoVideoRepository,
         project_repository: MongoProjectRepository,
+        thumbnailer: VideoThumbnailService,
     ):
         self.settings = settings
         self.storage = storage
@@ -75,6 +76,7 @@ class VideoPipeline:
         self.audio_separator = audio_separator
         self.repository = repository
         self.project_repository = project_repository
+        self.thumbnailer = thumbnailer
 
     def prepare_upload(
         self,
@@ -84,8 +86,6 @@ class VideoPipeline:
         source_language: str,
         subtitle_upload: UploadFile | None,
         speaking_style: str,
-        requested_video_id: str | None = None,
-        requested_project_id: str | None = None,
     ) -> PreparedVideoUpload:
         original_name = Path(upload.filename or "").name
         extension = Path(original_name).suffix.lower()
@@ -103,21 +103,21 @@ class VideoPipeline:
         if speaking_style not in {"local", "pure"}:
             raise ValueError("speaking_style must be either 'Local' or 'Pure'.")
         speaking_style = speaking_style.title()
-        video_id = self._get_video_id(requested_video_id)
-        video_path = self.storage.upload_path(video_id, extension)
+        project_id = str(uuid.uuid4())
+        video_path = self.storage.upload_path(project_id, extension)
         subtitle_path = None
         if subtitle_upload is not None:
             subtitle_name = Path(subtitle_upload.filename or "").name
             if Path(subtitle_name).suffix.lower() != ".srt":
                 raise ValueError("subtitle_file must be an .srt file.")
-            subtitle_path = self.storage.subtitle_upload_path(video_id)
+            subtitle_path = self.storage.subtitle_upload_path(project_id)
         try:
             self._save_upload(upload, video_path)
             if subtitle_path is not None and subtitle_upload is not None:
                 self._save_upload(subtitle_upload, subtitle_path)
-            project_id, project_name = self.project_repository.get_or_create_project(
-                project_name,
-                requested_project_id,
+            project_name = self.project_repository.create_project(
+                project_id=project_id,
+                project_name=project_name,
             )
         except Exception:
             video_path.unlink(missing_ok=True)
@@ -126,7 +126,7 @@ class VideoPipeline:
             raise
 
         first_event = {
-            "video_id": video_id,
+            "project_id": project_id,
             "sequence": 0,
             "stage": "queued",
             "progress": 10,
@@ -136,7 +136,7 @@ class VideoPipeline:
         }
         try:
             self.repository.create_job(
-                video_id,
+                project_id,
                 first_event,
                 metadata={
                     "project_id": project_id,
@@ -145,6 +145,7 @@ class VideoPipeline:
                     "target_language": target_language.strip(),
                     "speaking_style": speaking_style,
                     "video_file": original_name,
+                    "thumbnail_file": "thumbnail.jpg",
                 },
             )
         except Exception:
@@ -153,16 +154,15 @@ class VideoPipeline:
                 subtitle_path.unlink(missing_ok=True)
             raise
 
-        logger.info("video_id=%s stage=queued progress=10", video_id)
+        logger.info("project_id=%s stage=queued progress=10", project_id)
         logfire.info(
             "Video processing queued",
-            video_id=video_id,
+            project_id=project_id,
             filename=original_name,
             project_name=project_name.strip(),
             target_language=target_language,
         )
         return PreparedVideoUpload(
-            video_id=video_id,
             project_id=project_id,
             video_path=video_path,
             project_name=project_name,
@@ -174,28 +174,31 @@ class VideoPipeline:
         )
 
     def queued_response(self, prepared: PreparedVideoUpload) -> VideoUploadResponse:
-        video_id = prepared.video_id
+        project_id = prepared.project_id
         return VideoUploadResponse(
-            video_id=video_id,
             project_id=prepared.project_id,
             project_name=prepared.project_name,
             status="queued",
             stage="queued",
             progress=10,
             message="Upload saved; processing has been queued. Follow progress on the WebSocket.",
+            progress_ws_url=(
+                f"{self.settings.api_v1_prefix.rstrip('/')}/videos/ws/{project_id}"
+            ),
             target_language=prepared.target_language,
             source_language=prepared.source_language,
             speaking_style=prepared.speaking_style,
-            source_srt_url=f"/media/results/{video_id}/source.srt",
-            localized_srt_url=f"/media/results/{video_id}/localized.srt",
+            source_srt_url=f"/api/v1/media/projects/{project_id}/source_srt",
+            localized_srt_url=f"/api/v1/media/projects/{project_id}/localized_srt",
+            thumbnail_file="thumbnail.jpg",
+            thumbnail_url=f"/api/v1/media/projects/{project_id}/thumbnail",
             vocals_file="vocals.wav",
-            vocals_url=f"/media/results/{video_id}/vocals.wav",
+            vocals_url=f"/api/v1/media/projects/{project_id}/audio",
             no_vocals_file="no_vocals.wav",
-            no_vocals_url=f"/media/results/{video_id}/no_vocals.wav",
+            no_vocals_url=f"/api/v1/media/projects/{project_id}/no_vocals",
         )
 
     def process_saved_upload(self, prepared: PreparedVideoUpload) -> None:
-        video_id = prepared.video_id
         project_id = prepared.project_id
         video_path = prepared.video_path
         original_name = prepared.original_name
@@ -213,7 +216,7 @@ class VideoPipeline:
         ) -> dict:
             nonlocal sequence
             event = {
-                "video_id": video_id,
+                "project_id": project_id,
                 "sequence": sequence,
                 "stage": stage,
                 "progress": progress,
@@ -226,8 +229,8 @@ class VideoPipeline:
 
         def log_event(event: dict) -> None:
             logger.info(
-                "video_id=%s stage=%s progress=%d status=%s message=%s",
-                video_id,
+                "project_id=%s stage=%s progress=%d status=%s message=%s",
+                project_id,
                 event["stage"],
                 event["progress"],
                 event["status"],
@@ -235,7 +238,7 @@ class VideoPipeline:
             )
             logfire.info(
                 "Video processing progress",
-                video_id=video_id,
+                project_id=project_id,
                 stage=event["stage"],
                 progress=event["progress"],
                 status=event["status"],
@@ -244,14 +247,21 @@ class VideoPipeline:
 
         def report(stage: str, progress: int, message: str, status: str = "processing") -> None:
             event = make_event(stage, progress, message, status)
-            self.repository.append_progress(video_id, event)
+            self.repository.append_progress(project_id, event)
             log_event(event)
 
         try:
             report("validating", 12, "Inspecting video metadata.")
             metadata = self.inspector.inspect(video_path)
             duration_seconds = self._validate_duration(metadata)
-            result_dir = self.storage.result_dir(video_id)
+            result_dir = self.storage.result_dir(project_id)
+
+            report("generating_thumbnail", 14, "Generating a video thumbnail with FFmpeg.")
+            thumbnail_path = self.thumbnailer.generate(
+                video_path=video_path,
+                thumbnail_path=result_dir / "thumbnail.jpg",
+                duration_seconds=duration_seconds,
+            )
 
             report("extracting_audio", 16, "Extracting audio track with FFmpeg.")
             report("separating_audio", 20, "Separating vocals from accompaniment with Demucs.")
@@ -352,10 +362,10 @@ class VideoPipeline:
                 report("localizing_skipped", 88, "Pure speaking style selected; kept source subtitles unchanged.")
 
             record = build_video_record(
-                video_id=video_id,
                 project_id=project_id,
                 project_name=project_name,
                 video_file=original_name,
+                thumbnail_file=thumbnail_path.name,
                 vocals_file=vocals_path,
                 no_vocals_file=no_vocals_path,
                 source_srt=source_srt,
@@ -376,14 +386,14 @@ class VideoPipeline:
                 status="completed",
             )
             self.repository.complete_job(
-                video_id,
+                project_id,
                 record.model_dump(mode="python"),
                 completion_event,
             )
             log_event(completion_event)
         except Exception as exc:
-            logger.exception("Video processing failed for video_id=%s", video_id)
-            logfire.error("Video processing failed", video_id=video_id, error=str(exc))
+            logger.exception("Video processing failed for project_id=%s", project_id)
+            logfire.error("Video processing failed", project_id=project_id, error=str(exc))
             try:
                 failure_event = make_event(
                     "failed",
@@ -391,10 +401,10 @@ class VideoPipeline:
                     "Video processing failed.",
                     status="failed",
                 )
-                self.repository.fail_job(video_id, str(exc), failure_event)
+                self.repository.fail_job(project_id, str(exc), failure_event)
                 log_event(failure_event)
             except Exception:
-                logger.exception("Failed to persist processing failure for video_id=%s", video_id)
+                logger.exception("Failed to persist processing failure for project_id=%s", project_id)
 
     def _validate_duration(self, metadata: dict) -> float:
         raw_duration = metadata.get("format", {}).get("duration")
@@ -415,15 +425,6 @@ class VideoPipeline:
                 f"Video exceeds the {self.settings.max_video_duration_minutes}-minute duration limit."
             )
         return duration_seconds
-
-    @staticmethod
-    def _get_video_id(requested_video_id: str | None) -> str:
-        if not requested_video_id:
-            return str(uuid.uuid4())
-        try:
-            return str(uuid.UUID(requested_video_id))
-        except ValueError as exc:
-            raise ValueError("video_id must be a valid UUID.") from exc
 
     @staticmethod
     def _segments_from_srt(source_srt: Path) -> list[TranscriptSegment]:
